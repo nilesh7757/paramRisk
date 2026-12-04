@@ -91,7 +91,13 @@ python3 -m unittest discover -s tests -p "test_*.py"
 python3 main.py
 ```
 
-### 4. Launch the Interactive Web Dashboard
+### 4. Refresh Real ERA5 Climate Data (Open-Meteo Archive, 1995–2025)
+`data/historical_climate_data.csv` is populated with **real ERA5 reanalysis daily weather records** (1995–2025) across 4 Gujarat districts (**Rajkot, Porbandar, Junagadh, Ahmedabad**) via Open-Meteo. To re-fetch from scratch:
+```bash
+python3 data/fetch_real_era5_data.py
+```
+
+### 5. Launch the Interactive Web Dashboard
 You can run the web dashboard in two ways:
 * **Option A (Instant in any browser)**: Open `dashboard.html` directly in your browser (no server or dependencies needed).
 * **Option B (Streamlit Web App)**:
@@ -102,41 +108,53 @@ You can run the web dashboard in two ways:
 
 ---
 
-## 📊 Sample Output (10,000 Stochastic Iterations)
+## 🧩 How It Was Built & Areas Covered
+
+| Area | Implementation | Key Concepts |
+| :--- | :--- | :--- |
+| **1. Climate Data Ingestion** | `data/fetch_real_era5_data.py` | Open-Meteo ERA5 daily `temperature_2m_max` & `precipitation_sum` (1995–2025), Kharif sowing rainfall (Jun–Jul), max consecutive dry days (`< 2.5 mm`), peak summer temp (Mar–Jun). |
+| **2. Extreme Value Theory (EVT)** | `engine/extreme_value.py` | Gumbel (Type I GEV) parameter fitting via **Method of Moments** ($\beta = \frac{s\sqrt{6}}{\pi}$, $\mu = \bar{x} - \gamma\beta$), CDF, inverse quantile $Q(p)$, and return-period tables ($T = 2, 5, 10, 25, 50, 100$ yrs). |
+| **3. Parametric Contract Engine** | `engine/parametric_contract.py` | Supports both `DEFICIT` (drought/solar) and `EXCESS` (heatwave) triggers with piecewise-linear payouts between **Strike** and **Exit** caps. |
+| **4. Stochastic Monte Carlo** | `engine/monte_carlo.py` | 10,000-iteration **Inverse Transform Sampling** ($x = \mu - \beta\ln(-\ln u)$) with deterministic seeding to estimate Pure Premium, Burn Rate, $\sigma$, $\text{VaR}_{95}$, $\text{VaR}_{99}$, $\text{TVaR}_{99}$, and Commercial Premium. |
+| **5. Testing & Visualization** | `tests/test_engine.py`, `app.py`, `dashboard.html` | 8 unit tests verifying CDF bounds, quantile inversion, return-period monotonicity, linear payout interpolation, and Monte Carlo solvency outputs. |
+
+---
+
+## 📊 Sample Output (10,000 Stochastic Iterations on Real ERA5 Data)
 
 ```text
 ==============================================================================
   STEP 1: EXTREME VALUE THEORY (EVT) PARAMETER ESTIMATION
 ==============================================================================
 • Saurashtra Rainfall Deficit Gumbel Parameters:
-  Location (mu): 104.13 mm | Scale (beta): 81.34 mm
+  Location (mu): 43.74 mm | Scale (beta): 73.57 mm
 • Ahmedabad Max Summer Temperature Gumbel Parameters:
-  Location (mu): 40.46 °C | Scale (beta): 1.73 °C
+  Location (mu): 42.72 °C | Scale (beta): 0.99 °C
 
 ==============================================================================
   STEP 2: ACTUARIAL CLIMATE RETURN PERIOD TABLE (AHMEDABAD HEATWAVE)
 ==============================================================================
 Return Period (Years)    | Exceedance Prob    | Design Max Temp (°C)  
 ------------------------------------------------------------------------
-2                        | 0.5000             | 41.09                 
-5                        | 0.2000             | 43.04                 
-10                       | 0.1000             | 44.34                 
-25                       | 0.0400             | 45.97                 
-50                       | 0.0200             | 47.19                 
-100                      | 0.0100             | 48.39                 
+2                        | 0.5000             | 43.08                 
+5                        | 0.2000             | 44.21                 
+10                       | 0.1000             | 44.95                 
+25                       | 0.0400             | 45.89                 
+50                       | 0.0200             | 46.59                 
+100                      | 0.0100             | 47.28                 
 
 ==============================================================================
   STEP 4: MONTE CARLO ACTUARIAL PRICING (10,000 STOCHASTIC ITERATIONS)
 ==============================================================================
 Contract Evaluated: Ahmedabad Urban Daily-Wage Heatwave Shield
 • Total Iterations       : 10,000
-• Trigger Claim Frequency: 11.51% of seasons
-• Pure Premium (Expected): ₹797.91 (5.32% Burn Rate)
-• Standard Deviation     : ₹2,785.35
-• Value-at-Risk (VaR 95%): ₹6,948.44
-• Value-at-Risk (VaR 99%): ₹15,000.00
-• Tail VaR (Expected 99%): ₹15,000.00
-• Suggested Commercial   : ₹1,295.50 (Includes 15% Risk Margin + 10% OpEx)
+• Trigger Claim Frequency: 23.73% of seasons
+• Pure Premium (Expected): ₹1,050.78 (7.01% Burn Rate)
+• Standard Deviation     : ₹2,694.46
+• Value-at-Risk (VaR 95%): ₹7,238.93
+• Value-at-Risk (VaR 99%): ₹14,179.93
+• Tail VaR (Expected 99%): ₹14,923.36
+• Suggested Commercial   : ₹1,560.03 (Includes 15% Risk Margin + 10% OpEx)
 ```
 
 ---
@@ -144,17 +162,20 @@ Contract Evaluated: Ahmedabad Urban Daily-Wage Heatwave Shield
 ## 📁 Repository Structure
 
 ```
-analysis_project/
+paramRisk/
 ├── engine/
 │   ├── __init__.py
 │   ├── extreme_value.py        # Gumbel fitting, EVT return period calculations
 │   ├── parametric_contract.py  # Linear payout curve, strike & exit thresholds
 │   └── monte_carlo.py          # 10,000-run stochastic simulation & VaR / TVaR
 ├── data/
-│   ├── historical_climate_data.csv  # 30-year climate records (Gujarat districts)
-│   └── generate_sample_data.py      # Reproducible dataset generator
+│   ├── fetch_real_era5_data.py      # Open-Meteo ERA5 historical weather fetcher (1995-2025)
+│   ├── historical_climate_data.csv  # 31-year real ERA5 records (4 Gujarat districts)
+│   └── generate_sample_data.py      # Offline fallback dataset generator
 ├── tests/
-│   └── test_engine.py          # Unit test verification suite (100% pass)
+│   └── test_engine.py          # Unit test verification suite (8/8 pass)
+├── app.py                      # Streamlit interactive web app
+├── dashboard.html              # Zero-dependency browser dashboard
 ├── main.py                     # CLI pipeline driver
 ├── output_actuarial_report.json # Actuarial simulation output
 ├── requirements.txt
